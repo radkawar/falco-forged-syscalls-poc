@@ -1,0 +1,16 @@
+# diag.yaml - diagnostic rules. They only print what Falco believes about the PoC processes.
+# They are loaded in "diag" mode, next to the unmodified stock rules.
+- rule: POC open
+  desc: every file open by a PoC process, as Falco recorded it
+  condition: >
+    evt.type in (open, openat, openat2) and proc.exepath startswith /var/tmp/falco-poc/poc
+    and not fd.name contains ".so" and not fd.name startswith /proc/
+  output: "POC open  pid=%proc.pid proc.name=%proc.name user.uid=%user.uid cmdline=[%proc.cmdline] proc.cwd=%proc.cwd fd.name=%fd.name fd.ino=%fd.ino"
+  priority: NOTICE
+
+- rule: POC event
+  desc: chdir, clone and exec events of a PoC process, as Falco recorded them
+  condition: >
+    evt.type in (chdir, clone, execve, execveat) and proc.exepath startswith /var/tmp/falco-poc/poc
+  output: "POC event pid=%proc.pid type=%evt.type res=%evt.res rawres=%evt.rawres proc.name=%proc.name user.uid=%user.uid cmdline=[%proc.cmdline] proc.cwd=%proc.cwd"
+  priority: NOTICE

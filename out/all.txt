@@ -1,0 +1,131 @@
+################ diag seccomp-chdir
+host: 7.0.0-44-generic, Falco 0.45.2, mode=diag, case=seccomp-chdir
+control file: /etc/pam.d/atd   test file: /etc/pam.d/chfn
+--- kernel side (printed by the PoC programs)
+KERNEL control  pid=444635 uid=65534 cwd=/etc/pam.d open("atd") = 3 -> /etc/pam.d/atd inode=182, read 64 bytes
+KERNEL forged   pid=444637 chdir("/tmp") returned 0; the call was not executed
+KERNEL chdir    pid=444637 uid=65534 cwd=/etc/pam.d open("chfn") = 3 -> /etc/pam.d/chfn inode=1850, read 64 bytes
+--- Falco: alerts of the stock rule "Read sensitive file untrusted"
+04:47:23.515618604: file=/etc/pam.d/atd user=nobody user_uid=65534 process=poc1 command=poc1 control atd
+--- Falco: diagnostic rules
+POC event pid=444635 type=execve res=SUCCESS rawres=0 proc.name=poc1 user.uid=65534 cmdline=[poc1 control atd] proc.cwd=/var/tmp/falco-poc/
+POC event pid=444635 type=chdir res=SUCCESS rawres=0 proc.name=poc1 user.uid=65534 cmdline=[poc1 control atd] proc.cwd=/etc/pam.d/
+POC open  pid=444635 proc.name=poc1 user.uid=65534 cmdline=[poc1 control atd] proc.cwd=/etc/pam.d/ fd.name=/etc/pam.d/atd fd.ino=182
+POC event pid=444637 type=execve res=SUCCESS rawres=0 proc.name=poc1 user.uid=65534 cmdline=[poc1 chdir chfn] proc.cwd=/var/tmp/falco-poc/
+POC event pid=444637 type=chdir res=SUCCESS rawres=0 proc.name=poc1 user.uid=65534 cmdline=[poc1 chdir chfn] proc.cwd=/etc/pam.d/
+POC event pid=444637 type=chdir res=SUCCESS rawres=0 proc.name=poc1 user.uid=65534 cmdline=[poc1 chdir chfn] proc.cwd=/tmp/
+POC open  pid=444637 proc.name=poc1 user.uid=65534 cmdline=[poc1 chdir chfn] proc.cwd=/tmp/ fd.name=/tmp/chfn fd.ino=1850
+   - event drop detected: 0 occurrences
+--- verdict
+stock alerts for the control read: 1   for the test read: 0
+REPRODUCED: both files were read (see the KERNEL lines); only the control read was reported
+################ diag seccomp-clone
+host: 7.0.0-44-generic, Falco 0.45.2, mode=diag, case=seccomp-clone
+control file: /etc/pam.d/atd   test file: /etc/pam.d/chfn
+--- kernel side (printed by the PoC programs)
+KERNEL victim   pid=444671 uid=0 started, waiting
+KERNEL victim   pid=444672 uid=0 started, waiting
+KERNEL victim   pid=444671 uid=0 cwd=/var/tmp/falco-poc open("/etc/pam.d/atd") = 3 -> /etc/pam.d/atd inode=182, read 64 bytes
+KERNEL forged   pid=444692 uid=65534 clone() returned 444672; no process was created
+KERNEL victim   pid=444672 uid=0 cwd=/var/tmp/falco-poc open("/etc/pam.d/chfn") = 3 -> /etc/pam.d/chfn inode=1850, read 64 bytes
+--- Falco: alerts of the stock rule "Read sensitive file untrusted"
+04:47:36.093807324: file=/etc/pam.d/atd user=root user_uid=0 process=poc1 command=poc1 victim /etc/pam.d/atd
+--- Falco: diagnostic rules
+POC open  pid=444671 proc.name=poc1 user.uid=0 cmdline=[poc1 victim /etc/pam.d/atd] proc.cwd=/var/tmp/falco-poc/ fd.name=/etc/pam.d/atd fd.ino=182
+POC event pid=444692 type=execve res=SUCCESS rawres=0 proc.name=poc1 user.uid=65534 cmdline=[poc1 forge 444672 bash] proc.cwd=/var/tmp/falco-poc/
+POC event pid=444692 type=clone res=SUCCESS rawres=444672 proc.name=poc1 user.uid=65534 cmdline=[poc1 forge 444672 bash] proc.cwd=/var/tmp/falco-poc/
+POC open  pid=444672 proc.name=bash user.uid=65534 cmdline=[bash forge 444672 bash] proc.cwd=/var/tmp/falco-poc/ fd.name=/etc/pam.d/chfn fd.ino=1850
+   - event drop detected: 0 occurrences
+--- verdict
+stock alerts for the control read: 1   for the test read: 0
+REPRODUCED: both files were read (see the KERNEL lines); only the control read was reported
+################ diag int80
+host: 7.0.0-44-generic, Falco 0.45.2, mode=diag, case=int80
+control file: /etc/pam.d/atd   test file: /etc/pam.d/chfn
+--- kernel side (printed by the PoC programs)
+KERNEL native   pid=444747 uid=65534 cwd=/var/tmp/falco-poc open("/etc/pam.d/atd") = 3 -> /etc/pam.d/atd inode=182, read 64 bytes
+KERNEL int80    pid=444749 register rbx=0x110000000: string there is "/tmp/harmless.txt"; string at 0x10000000 is "/etc/pam.d/chfn"
+KERNEL int80    pid=444749 uid=65534 cwd=/var/tmp/falco-poc open("/etc/pam.d/chfn") = 3 -> /etc/pam.d/chfn inode=1850, read 64 bytes
+--- Falco: alerts of the stock rule "Read sensitive file untrusted"
+04:47:48.689915426: file=/etc/pam.d/atd user=nobody user_uid=65534 process=poc2 command=poc2 native /etc/pam.d/atd
+--- Falco: diagnostic rules
+POC event pid=444747 type=execve res=SUCCESS rawres=0 proc.name=poc2 user.uid=65534 cmdline=[poc2 native /etc/pam.d/atd] proc.cwd=/var/tmp/falco-poc/
+POC open  pid=444747 proc.name=poc2 user.uid=65534 cmdline=[poc2 native /etc/pam.d/atd] proc.cwd=/var/tmp/falco-poc/ fd.name=/etc/pam.d/atd fd.ino=182
+POC event pid=444749 type=execve res=SUCCESS rawres=0 proc.name=poc2 user.uid=65534 cmdline=[poc2 int80 /etc/pam.d/chfn /tmp/harmless.txt] proc.cwd=/var/tmp/falco-poc/
+POC open  pid=444749 proc.name=poc2 user.uid=65534 cmdline=[poc2 int80 /etc/pam.d/chfn /tmp/harmless.txt] proc.cwd=/var/tmp/falco-poc/ fd.name=/tmp/harmless.txt fd.ino=1850
+   - event drop detected: 0 occurrences
+--- verdict
+stock alerts for the control read: 1   for the test read: 0
+REPRODUCED: both files were read (see the KERNEL lines); only the control read was reported
+################ diag ia32-322
+host: 7.0.0-44-generic, Falco 0.45.2, mode=diag, case=ia32-322
+control file: /etc/pam.d/atd   test file: /etc/pam.d/chfn
+--- kernel side (printed by the PoC programs)
+KERNEL before   pid=444795 uid=65534 cwd=/var/tmp/falco-poc open("/etc/pam.d/atd") = 3 -> /etc/pam.d/atd inode=182, read 64 bytes
+KERNEL i386-322 pid=444795 int $0x80 nr=322 returned 3 (a timer fd). /proc/self/exe is still /var/tmp/falco-poc/poc3
+KERNEL after    pid=444795 uid=65534 cwd=/var/tmp/falco-poc open("/etc/pam.d/chfn") = 4 -> /etc/pam.d/chfn inode=1850, read 64 bytes
+--- Falco: alerts of the stock rule "Read sensitive file untrusted"
+04:48:00.233746513: file=/etc/pam.d/atd user=nobody user_uid=65534 process=poc3 command=poc3 /etc/pam.d/atd /etc/pam.d/chfn bash
+--- Falco: diagnostic rules
+POC event pid=444795 type=execve res=SUCCESS rawres=0 proc.name=poc3 user.uid=65534 cmdline=[poc3 /etc/pam.d/atd /etc/pam.d/chfn bash] proc.cwd=/var/tmp/falco-poc/
+POC open  pid=444795 proc.name=poc3 user.uid=65534 cmdline=[poc3 /etc/pam.d/atd /etc/pam.d/chfn bash] proc.cwd=/var/tmp/falco-poc/ fd.name=/etc/pam.d/atd fd.ino=182
+POC event pid=444795 type=execveat res=SUCCESS rawres=3 proc.name=bash user.uid=65534 cmdline=[bash -c true] proc.cwd=/var/tmp/falco-poc/
+POC open  pid=444795 proc.name=bash user.uid=65534 cmdline=[bash -c true] proc.cwd=/var/tmp/falco-poc/ fd.name=/etc/pam.d/chfn fd.ino=1850
+   - event drop detected: 0 occurrences
+--- verdict
+stock alerts for the control read: 1   for the test read: 0
+REPRODUCED: both files were read (see the KERNEL lines); only the control read was reported
+################ stock seccomp-chdir
+host: 7.0.0-44-generic, Falco 0.45.2, mode=stock, case=seccomp-chdir
+control file: /etc/pam.d/atd   test file: /etc/pam.d/chfn
+--- kernel side (printed by the PoC programs)
+KERNEL control  pid=444839 uid=65534 cwd=/etc/pam.d open("atd") = 3 -> /etc/pam.d/atd inode=182, read 64 bytes
+KERNEL forged   pid=444841 chdir("/tmp") returned 0; the call was not executed
+KERNEL chdir    pid=444841 uid=65534 cwd=/etc/pam.d open("chfn") = 3 -> /etc/pam.d/chfn inode=1850, read 64 bytes
+--- Falco: alerts of the stock rule "Read sensitive file untrusted"
+04:48:12.778713891: file=/etc/pam.d/atd user=nobody user_uid=65534 process=poc1 command=poc1 control atd
+   - event drop detected: 0 occurrences
+--- verdict
+stock alerts for the control read: 1   for the test read: 0
+REPRODUCED: both files were read (see the KERNEL lines); only the control read was reported
+################ stock seccomp-clone
+host: 7.0.0-44-generic, Falco 0.45.2, mode=stock, case=seccomp-clone
+control file: /etc/pam.d/atd   test file: /etc/pam.d/chfn
+--- kernel side (printed by the PoC programs)
+KERNEL victim   pid=444870 uid=0 started, waiting
+KERNEL victim   pid=444871 uid=0 started, waiting
+KERNEL victim   pid=444870 uid=0 cwd=/var/tmp/falco-poc open("/etc/pam.d/atd") = 3 -> /etc/pam.d/atd inode=182, read 64 bytes
+KERNEL forged   pid=444890 uid=65534 clone() returned 444871; no process was created
+KERNEL victim   pid=444871 uid=0 cwd=/var/tmp/falco-poc open("/etc/pam.d/chfn") = 3 -> /etc/pam.d/chfn inode=1850, read 64 bytes
+--- Falco: alerts of the stock rule "Read sensitive file untrusted"
+04:48:25.350449878: file=/etc/pam.d/atd user=root user_uid=0 process=poc1 command=poc1 victim /etc/pam.d/atd
+   - event drop detected: 0 occurrences
+--- verdict
+stock alerts for the control read: 1   for the test read: 0
+REPRODUCED: both files were read (see the KERNEL lines); only the control read was reported
+################ stock int80
+host: 7.0.0-44-generic, Falco 0.45.2, mode=stock, case=int80
+control file: /etc/pam.d/atd   test file: /etc/pam.d/chfn
+--- kernel side (printed by the PoC programs)
+KERNEL native   pid=444933 uid=65534 cwd=/var/tmp/falco-poc open("/etc/pam.d/atd") = 3 -> /etc/pam.d/atd inode=182, read 64 bytes
+KERNEL int80    pid=444935 register rbx=0x110000000: string there is "/tmp/harmless.txt"; string at 0x10000000 is "/etc/pam.d/chfn"
+KERNEL int80    pid=444935 uid=65534 cwd=/var/tmp/falco-poc open("/etc/pam.d/chfn") = 3 -> /etc/pam.d/chfn inode=1850, read 64 bytes
+--- Falco: alerts of the stock rule "Read sensitive file untrusted"
+04:48:37.974196411: file=/etc/pam.d/atd user=nobody user_uid=65534 process=poc2 command=poc2 native /etc/pam.d/atd
+   - event drop detected: 0 occurrences
+--- verdict
+stock alerts for the control read: 1   for the test read: 0
+REPRODUCED: both files were read (see the KERNEL lines); only the control read was reported
+################ stock ia32-322
+host: 7.0.0-44-generic, Falco 0.45.2, mode=stock, case=ia32-322
+control file: /etc/pam.d/atd   test file: /etc/pam.d/chfn
+--- kernel side (printed by the PoC programs)
+KERNEL before   pid=444977 uid=65534 cwd=/var/tmp/falco-poc open("/etc/pam.d/atd") = 3 -> /etc/pam.d/atd inode=182, read 64 bytes
+KERNEL i386-322 pid=444977 int $0x80 nr=322 returned 3 (a timer fd). /proc/self/exe is still /var/tmp/falco-poc/poc3
+KERNEL after    pid=444977 uid=65534 cwd=/var/tmp/falco-poc open("/etc/pam.d/chfn") = 4 -> /etc/pam.d/chfn inode=1850, read 64 bytes
+--- Falco: alerts of the stock rule "Read sensitive file untrusted"
+04:48:49.546809945: file=/etc/pam.d/atd user=nobody user_uid=65534 process=poc3 command=poc3 /etc/pam.d/atd /etc/pam.d/chfn bash
+   - event drop detected: 0 occurrences
+--- verdict
+stock alerts for the control read: 1   for the test read: 0
+REPRODUCED: both files were read (see the KERNEL lines); only the control read was reported

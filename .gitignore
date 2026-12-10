@@ -1,0 +1,7 @@
+poc1
+poc2
+poc3
+*.log
+*.tar.gz
+falco-*-x86_64/
+.DS_Store
